@@ -1,0 +1,92 @@
+INFO:     Started server process [559]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56382 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56394 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56400 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56416 - "GET /openapi.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56342 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56350 - "GET /openapi.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56352 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56358 - "PUT /api/config HTTP/1.1" 200 OK
+/tmp/home/.local/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2422: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['scratch_length_mm', 'scratch_length', 'scratch_len', 'scratch', '划痕长度']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/home/.local/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2422: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['brightness_diff', 'brightness_difference', 'brightness_contrast', 'brightness', '亮度差']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/home/.local/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2422: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['deadline_ms', 'deadline', 'timeout_ms', 'deadline_millis', '判定时限']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/home/.local/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2422: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['deadline_seconds', 'deadline_sec', 'deadline_s']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+INFO:     127.0.0.1:56364 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56368 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56374 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56390 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56394 - "GET /api/inspections/INS-20261203201845-B047AF HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56404 - "GET /api/inspections/INS-20261203201845-B047AF HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56420 - "GET /api/inspections/INS-20261203201845-6F9941 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56428 - "GET /api/inspections/INS-20261203201845-9C8E69 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56434 - "GET /api/inspections/INS-20261203201845-9C8E69 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56438 - "GET /api/inspections/INS-20261203201845-9C8E69 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56450 - "GET /api/inspections/INS-20261203201845-96BECF HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56456 - "POST /api/reconcile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56470 - "POST /api/lane-check HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56472 - "PUT /api/config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56482 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56488 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56492 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56494 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56498 - "GET /api/inspections/INS-20261203201846-D8E87B HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56504 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56518 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56534 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56548 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56558 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56562 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56574 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56584 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56600 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56610 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56616 - "GET /api/inspections/INS-20261203201846-505BD8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56630 - "GET /api/inspections/INS-20261203201846-505BD8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56646 - "GET /api/inspections/INS-20261203201846-505BD8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56660 - "GET /api/inspections/INS-20261203201846-505BD8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56676 - "GET /api/inspections/INS-20261203201846-F6C62E HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56690 - "GET /api/inspections/INS-20261203201846-DFAA7C HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56704 - "GET /api/inspections/INS-20261203201846-505BD8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56716 - "POST /api/reconcile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56724 - "POST /api/reconcile HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:56736 - "POST /api/reconcile HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:56744 - "POST /api/reconcile HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:56758 - "POST /api/reconcile HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:56766 - "PUT /api/config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56776 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:56788 - "POST /api/reconcile HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:56794 - "PUT /api/config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56804 - "POST /api/reconcile HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:56816 - "POST /api/reconcile HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:56828 - "POST /api/reconcile HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:56840 - "POST /api/reconcile HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:56852 - "POST /api/reconcile HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:50944 - "PUT /api/config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50948 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50956 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50960 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50972 - "POST /api/inspections HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50982 - "GET /api/inspections/INS-20261203201903-DCE170 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50992 - "GET /api/inspections/INS-20261203201903-DCE170 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50998 - "GET /api/inspections/INS-20261203201903-80A448 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51014 - "GET /api/inspections/INS-20261203201903-9BD962 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51030 - "GET /api/inspections/INS-20261203201903-9BD962 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51034 - "GET /api/inspections/INS-20261203201903-9BD962 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51048 - "GET /api/inspections/INS-20261203201903-9BD962 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51056 - "GET /api/inspections/INS-20261203201903-B3318D HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51062 - "POST /api/reconcile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51078 - "POST /api/reconcile HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:51094 - "POST /api/reconcile HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:58470 - "GET /openapi.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53510 - "GET /api HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [559]

@@ -645,6 +645,30 @@ class InspectionEngine:
             sub = self.records.get(submission_id)
             return sub.to_dict() if sub is not None else None
 
+    async def verdicts_for(self, submission_ids: list[str]) -> dict[str, Optional[dict[str, Any]]]:
+        """批量取送检号的终判摘要；未知单号映射为 None（供岔口核对整批退回）。"""
+        async with self._lock:
+            result: dict[str, Optional[dict[str, Any]]] = {}
+            for sid in submission_ids:
+                sub = self.records.get(sid)
+                if sub is None:
+                    result[sid] = None
+                    continue
+                result[sid] = {
+                    "submission_id": sub.submission_id,
+                    "status": sub.status,
+                    "status_cn": STATUS_CN.get(sub.status, sub.status),
+                    "destination": sub.destination,
+                    "destination_cn": DESTINATION_CN.get(sub.destination) if sub.destination else None,
+                    "decision_source": sub.decision_source,
+                    "decision_source_cn": SOURCE_CN.get(sub.decision_source)
+                    if sub.decision_source
+                    else None,
+                    "reason": sub.reason,
+                    "decided_at": sub.decided_at,
+                }
+            return result
+
     async def list_records(
         self, *, limit: int = 50, destination: Optional[str] = None
     ) -> list[dict[str, Any]]:

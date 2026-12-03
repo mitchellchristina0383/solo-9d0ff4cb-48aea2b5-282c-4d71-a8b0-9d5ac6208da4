@@ -1,0 +1,37 @@
+{
+  "http_status": 409,
+  "request": {
+    "submission_ids": [
+      "INS-SAMPLE-MISSING-1",
+      "INS-SAMPLE-MISSING-2"
+    ],
+    "lanes": {
+      "pass": [],
+      "reject": [],
+      "manual": []
+    }
+  },
+  "response": {
+    "check_status": "rejected",
+    "reason": "missing_final_verdicts",
+    "message": "整批退回：2 个送检号查不到网关终判，请确认单号均来自本网关且已终判（decided/manual）后重新提交。",
+    "checked_at": "2026-12-03T20:19:03.295+00:00",
+    "batch_size": 2,
+    "missing_final_verdicts": [
+      {
+        "submission_id": "INS-SAMPLE-MISSING-1",
+        "reason": "unknown",
+        "message": "网关中查不到该送检号（可能未经过本网关或已被记录淘汰）"
+      },
+      {
+        "submission_id": "INS-SAMPLE-MISSING-2",
+        "reason": "unknown",
+        "message": "网关中查不到该送检号（可能未经过本网关或已被记录淘汰）"
+      }
+    ],
+    "submission_ids": [
+      "INS-SAMPLE-MISSING-1",
+      "INS-SAMPLE-MISSING-2"
+    ]
+  }
+}

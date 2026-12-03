@@ -3,6 +3,11 @@
 工件到达岔口前，分拣线需要三选一：**放行（pass）/ 剔除（reject）/ 转人工（manual）**。
 本项目用 **FastAPI** 实现推理网关：在 `/docs` 提交 **划痕长度、亮度差、判定时限**，
 返回送检号；按送检号查询**去向**与**判定来源**，并可查看**唯一精检执行位**的占用者。
+此外新增**岔口漏读核对 API** `POST /api/reconcile`（详见 [3A 节](#3a-岔口漏读核对-api-post-apireconcile)）：
+按入线顺序提交 ≤50 个已终判送检号与三条出料道的实际通过记录（漏读格留空），
+用顺序约束 DP 推断每件工件的**所有可能出料道**并与网关终判核对——
+只有全部可能去向都与终判不符才标记错道；多解只提示不判错；记录无法对应全批报冲突；
+单号查不到终判则整批退回并列号。
 
 内置两个**按特征分类、耗时可调**的本地模型样例（粗筛 `coarse-screen-v1`、精检
 `fine-inspect-v1`，纯 Python 确定性规则，无外部模型/网络依赖），并用 asyncio 实现
@@ -23,6 +28,7 @@
 | 排队和推理共用从送检起算的时限 | 每件送检在受理瞬间记录 `t0` 与 `deadline_mono=t0+deadline_ms`；队列等待、粗筛、精检全部计入同一时限；看门狗到点触发 |
 | 到点没有可用结论就转人工，迟到结果不得改判 | 看门狗在锁内把仍 `processing` 的单据置为 `manual/timeout`；精检完成回调发现单据已终态时只写 `fine.late=true / result_used=false`，不更新去向与 `decided_at` |
 | 按送检号查询去向和判定来源 | `GET /api/inspections/{id}` 返回状态、去向（含中文）、来源（含中文）、粗筛/精检明细与完整时间线 |
+| **岔口漏读核对 API**：按入线顺序提交 ≤50 个已终判送检号 + 三道实际通过顺序记录（漏读格留空），推断每件所有可能出料道并与网关终判比对 | `POST /api/reconcile`（别名 `POST /api/lane-check`），核心算法在 `app/reconcile.py`（前向/后向 DP + 暴力对拍测试）；仅当全部可能去向都与终判不符才标 `wrong_lane`，多解只标 `ambiguous`；无法对应全批 → 409 `conflict`；缺终判单号 → 409 `rejected` 并列号。详见第 3A 节 |
 | 查看精检位由谁占用 | `GET /api/fine-slot` 返回 `occupied`、`occupant`（送检号/任务号/特征/已运行毫秒/配置耗时/优先级）与排队队列 |
 | Docker Compose 启动 | `Dockerfile` + `docker-compose.yml`（含可选 `verify` 实测服务） |
 | 收尾核对 + 实测 + 写明完成内容/结果/余项 | 见 [`REPORT.md`](./REPORT.md) 与 `reports/`（pytest 日志、41 项端到端断言日志与 JSON） |
@@ -57,6 +63,16 @@ docker compose --profile verify up --build --abort-on-container-exit verify
 > `verify` 是 `profiles: ["verify"]` 的可选服务，依赖 `gateway` 健康检查通过后运行
 > `python scripts/verify_scenario.py --base-url http://gateway:8000`，断言失败时容器退出码非 0。
 
+一键跑**岔口漏读核对**实测（漏读下错道 / 多解 / 无解冲突 / 缺终判退回 / 422，49 项断言）：
+
+```bash
+docker compose --profile reconcile-verify up --build --abort-on-container-exit reconcile-verify
+```
+
+> `reconcile-verify` 是 `profiles: ["reconcile-verify"]` 的可选服务，运行
+> `python scripts/verify_reconcile.py --base-url http://gateway:8000`；
+> 该脚本会先造真实终判批次（含一件 70ms 时限的超时转人工件），再打核对接口。
+
 ### 本地直接运行（无 Docker 时）
 
 需要 Python 3.10+：
@@ -75,10 +91,13 @@ python3 -m venv .venv
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q                                   # 8 个进程内集成测试
+.venv/bin/python -m pytest -q                                   # 38 个进程内集成/算法测试
 .venv/bin/python scripts/verify_scenario.py \
     --base-url http://127.0.0.1:8000 \
     --json-out reports/verify_result.json                       # 41 项端到端断言
+.venv/bin/python scripts/verify_reconcile.py \
+    --base-url http://127.0.0.1:8000 \
+    --json-out reports/reconcile_result.json                   # 49 项核对 API 断言
 ```
 
 ---
@@ -180,6 +199,117 @@ curl -s http://localhost:8000/api/fine-slot | jq
 
 ---
 
+## 3A. 岔口漏读核对 API（`POST /api/reconcile`）
+
+岔口条码漏读后，值班工程师用本接口核对“网关的分流终判是否被物理执行正确”。
+在 `/docs` 的 **岔口核对** 分组下可直接 Try it out；根路径面板 ⑤ 卡片也提供
+JSON 粘贴框、“载入最近终判单号”和“S1 漏读错道结构”填充按钮。
+
+### 3A.1 请求
+
+```json
+{
+  "submission_ids": [
+    "INS-20261203201404-66485F",
+    "INS-20261203201404-2605EF",
+    "INS-20261203201404-D05DAA",
+    "INS-20261203201404-E358AF"
+  ],
+  "lanes": {
+    "pass":   ["INS-20261203201404-66485F", null],
+    "reject": ["INS-20261203201404-E358AF"],
+    "manual": ["INS-20261203201404-D05DAA"]
+  }
+}
+```
+
+- `submission_ids`：全批 **已终判** 送检号，**严格按入线顺序**排列，1–50 个，不可重复。
+- `lanes.pass / reject / manual`：放行道 / 剔除道 / 转人工道各自的通行记录，
+  数组顺序就是该道**实际通过顺序**；读到的格子填送检号，**漏读的那一格填 `null`
+  或空字符串 `""`**（空格仍是一个位置格）。
+- 约束：每件只过一道；同道不超车（同道内格序对应的入线下标必须递增）；
+  三道格数总和必须等于 `submission_ids` 数量。
+- 字段名兼容：顶层 `entry_ids / entry_order / ids / 入线顺序 / 送检号`；
+  道键 `pass_lane / 放行 / 放行道`、`reject_lane / 剔除 / 剔除道`、
+  `manual_lane / 转人工 / 转人工道`；容器 `lane_records / 通行记录`
+  （dict 或 `[{"lane":"放行","records":[...]}]`）；格子也接受
+  `{"submission_id": "..."}` 对象。别名路径 `POST /api/lane-check` 与主路径同处理器。
+
+### 3A.2 推断规则（`app/reconcile.py`）
+
+把一次合法对应表示为长度 N 的道序列 `w[i]`（入线第 i 件进入的道）：每条道按
+`w` 中的出现顺序消费自己的通行格；非空格钉住的送检号必须正好是该入线件，空格任意；
+同道格序因此自动满足“不超车”。用**前向 DP**（状态=三道已消费格数，同时累计合法
+对应总数）+**后向 DP**（可完成状态）求出每件工件在**所有**合法对应中的可能道集合
+`possible_destinations`（N≤50，状态数 O(N³)，并与 300 组随机小实例的暴力枚举
+对拍一致，见 `tests/test_reconcile.py`）。
+
+与网关终判 `gateway_destination`（实时取自引擎记录）逐件比对，严格按题意：
+
+| 情况 | 判定 |
+| --- | --- |
+| `gateway_destination` **不在** `possible_destinations`（所有可能去向都与终判不符） | `wrong_lane=true`，进入 `wrong_lane_items` —— **确认错道** |
+| `gateway_destination` 在集合中，且集合大小 > 1 | `ambiguous=true` —— 记录多解，不能判错 |
+| 集合唯一且等于终判 | 唯一且一致 |
+
+响应还给出 `summary`（错道/多解/唯一计数、`solution_count` 合法对应总数、
+漏读格数）、`blank_fills`（每个漏读格在回溯解中被推断为哪个送检号）和
+`reconstruction`（一组合法还原，三道按通过顺序补全单号）。
+
+### 3A.3 三种结局与 HTTP 状态
+
+| 结局 | HTTP | `check_status` | 说明 |
+| --- | --- | --- | --- |
+| 核对完成（含发现错道） | `200` | `ok` | 结论在 `items / wrong_lane_items / summary` |
+| 有送检号查不到终判（未知单号，或仍 `processing`） | `409` | `rejected` | **整批退回**，`missing_final_verdicts` 列出每个单号与原因（`unknown / not_terminal`） |
+| 记录与入线顺序无法对应全批 | `409` | `conflict` | `conflicts[]` 给出冲突码：`lane_cell_count_mismatch`（格数不符）、`lane_id_not_in_batch`（批外单号）、`duplicate_lane_read`（同号多格）、`no_valid_reconstruction`（锚点顺序矛盾等零解） |
+| 请求结构非法（缺列表、>50、重复、道记录非数组等） | `422` | — | FastAPI/Pydantic 校验错误（含中文归一化报错） |
+
+### 3A.4 三个自测场景（实测均通过，证据见 `reports/reconcile_run.log`）
+
+**S1 漏读下的错道**（真实造批：A 清晰合格→`pass/coarse`；B 清晰缺陷→
+`reject/coarse`；C 模糊件 70ms 时限对 300ms 精检→`manual/timeout`；
+D 清晰缺陷→`reject/coarse`）：
+
+```json
+{"submission_ids":[A,B,C,D],
+ "lanes":{"pass":[A,null],"reject":[D],"manual":[C]}}
+```
+
+约束唯一还原为 `w=[pass,pass,manual,reject]`：漏读的放行道第 2 格被推断为 **B**，
+即 B 实际走了放行道，而网关终判是 `reject` →
+`B.possible_destinations=["pass"]`、`B.wrong_lane=true`，全批恰好 1 件错道
+（样例：`reports/sample_reconcile_wrong_lane.json`）。
+
+**S2 多解**（E 清晰 pass；F/G 模糊件精检均 `reject`；H 清晰 reject）：
+
+```json
+{"submission_ids":[E,F,G,H],
+ "lanes":{"pass":[E,""],"reject":["",H],"manual":[]}}
+```
+
+共有 **2 种**合法对应（F/G 谁占放行道空格、谁占剔除道空格），
+F、G 的可能集合均为 `["pass","reject"]`；二者网关终判 `reject` 都在集合内 →
+`confirmed_wrong_lane=0`、`ambiguous=2`，不判错。
+
+**S3 无解/冲突**：格数 3≠4 → `lane_cell_count_mismatch`；
+`pass=[C,A]`（钉点下标 3→1 逆序）→ `no_valid_reconstruction`；
+道格出现批外单号/同号跨道 → `lane_id_not_in_batch` / `duplicate_lane_read`，
+均返回 409 `conflict` 并附全部冲突明细（样例：
+`reports/sample_reconcile_conflict.json`、`sample_reconcile_rejected.json`）。
+
+一键复现：
+
+```bash
+# 服务已在 8000 运行时
+.venv/bin/python scripts/verify_reconcile.py --base-url http://127.0.0.1:8000 \
+    --json-out reports/reconcile_result.json   # 49 项断言
+# 或 Docker
+docker compose --profile reconcile-verify up --build --abort-on-container-exit reconcile-verify
+```
+
+---
+
 ## 4. API 一览
 
 | 方法 | 路径 | 说明 |
@@ -191,6 +321,7 @@ curl -s http://localhost:8000/api/fine-slot | jq
 | POST | `/api/inspections` | 提交送检（201 返回送检号） |
 | GET | `/api/inspections/{id}` | 按送检号查询去向、来源、模型明细、时间线（未知 404） |
 | GET | `/api/inspections?limit=&destination=` | 最近记录列表，可按 `pass/reject/manual` 过滤 |
+| POST | `/api/reconcile` | **岔口漏读核对**：入线顺序 ≤50 单号 + 三道通行记录 → 各件可能去向/错道/多解/冲突（200 出核对结论；缺终判或记录冲突 409；结构非法 422）；隐藏别名 `POST /api/lane-check` |
 | GET | `/api/fine-slot` | 唯一精检位占用者 + 优先级队列快照 |
 | GET | `/api/models` | 两个模型样例的卡片与当前耗时 |
 | GET | `/api/config` | 当前运行时配置 |
@@ -314,19 +445,22 @@ confidence = max(p_reject, 1-p_reject)
 /workspace
 ├── app/
 │   ├── __init__.py
-│   ├── main.py            # FastAPI 路由、lifespan、OpenAPI 元信息
+│   ├── main.py            # FastAPI 路由、lifespan、OpenAPI 元信息（含 /api/reconcile）
 │   ├── config.py          # 环境变量 Settings
-│   ├── schemas.py         # /docs 请求体（多别名、时限二选一）
+│   ├── schemas.py         # /docs 请求体（多别名、时限二选一、LaneReconcileRequest 柔性归一化）
 │   ├── models.py          # 两个本地模型样例（分类规则 + 可调耗时）
-│   ├── engine.py          # 状态机 / 单精检位 worker / 优先级队列 / 时限看门狗
-│   └── dashboard.py        # 根路径可视化面板（内联 HTML/JS，无外部依赖）
+│   ├── engine.py          # 状态机 / 单精检位 worker / 优先级队列 / 时限看门狗 / 终判批量查询
+│   ├── reconcile.py       # 岔口核对：请求归一化 + 顺序约束 DP（可能去向/解数/单解回溯）
+│   └── dashboard.py        # 根路径可视化面板（内联 HTML/JS，无外部依赖，含⑤核对卡片）
 ├── scripts/
-│   └── verify_scenario.py # 零依赖端到端实测（41 项断言，可对任意 base-url）
+│   ├── verify_scenario.py    # 零依赖端到端实测（41 项断言，可对任意 base-url）
+│   └── verify_reconcile.py   # 岔口核对实测（49 项断言：漏读错道/多解/无解/缺判/422）
 ├── tests/
-│   └── test_gateway.py    # 8 个 pytest 进程内集成测试
+│   ├── test_gateway.py       # 8 个 pytest 进程内集成测试
+│   └── test_reconcile.py     # 30 个核对测试（含 300 组 DP↔暴力对拍 + TestClient 全链路）
 ├── reports/                # 实测日志与样例 JSON（证据）
 ├── Dockerfile
-├── docker-compose.yml      # gateway + 可选 verify profile
+├── docker-compose.yml      # gateway + verify / reconcile-verify 两个可选 profile
 ├── .dockerignore / .gitignore / .env.example
 ├── requirements.txt / requirements-dev.txt / pytest.ini
 ├── README.md
@@ -342,4 +476,6 @@ confidence = max(p_reject, 1-p_reject)
 # 终端 2：
 .venv/bin/python -m pytest -q
 .venv/bin/python scripts/verify_scenario.py --base-url http://127.0.0.1:8000
+.venv/bin/python scripts/verify_reconcile.py --base-url http://127.0.0.1:8000
+# 或仅跑核对测试：.venv/bin/python -m pytest tests/test_reconcile.py -q
 ```

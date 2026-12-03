@@ -57,6 +57,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .tl li::before { content:""; position:absolute; left:-5px; top:10px; width:8px; height:8px; border-radius:50%; background:var(--accent); }
   .err { color:#fca5a5; font-size:13px; margin-top:10px; white-space:pre-wrap; }
   .kv { display:grid; grid-template-columns:96px 1fr; gap:4px 10px; font-size:13px; margin-top:8px; }
+  textarea.recon-input { width:100%; min-height:280px; resize:vertical; padding:10px; border-radius:8px;
+         border:1px solid var(--line); background:#0b1220; color:var(--txt);
+         font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; line-height:1.5; }
+  .recon-grid { display:grid; grid-template-columns:minmax(320px,1fr) minmax(360px,1.2fr); gap:16px; }
+  @media (max-width:1100px){ .recon-grid { grid-template-columns:1fr; } }
+  .recon-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .recon-actions button { width:auto; margin-top:0; padding:9px 16px; }
+  tr.row-wrong td { background:rgba(239,68,68,.12); }
+  tr.row-amb td { background:rgba(245,158,11,.10); }
+  .conflict-box { border-left:4px solid var(--ng); background:#0b1220; border-radius:8px; padding:10px 12px; margin-bottom:8px; }
+  .reject-box { border-left:4px solid var(--man); background:#0b1220; border-radius:8px; padding:10px 12px; margin-bottom:8px; }
+  details summary { cursor:pointer; color:var(--accent); font-size:13px; margin:8px 0; }
 </style>
 </head>
 <body>
@@ -64,6 +76,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <h1>🏭 分拣线推理网关 · 岔口决策（放行 / 剔除 / 转人工）</h1>
   <div>
     <a href="/docs" target="_blank">📘 FastAPI /docs 提交表单</a>
+    &nbsp;|&nbsp;
+    <a href="#reconCard">🔎 岔口漏读核对</a>
     &nbsp;|&nbsp;
     <a href="/api/fine-slot" target="_blank">精检位 JSON</a>
     &nbsp;|&nbsp;
@@ -106,6 +120,38 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <div id="queueBox"></div>
     <h2 style="margin-top:18px">统计</h2>
     <div id="statsBox" class="muted"></div>
+  </section>
+
+  <section class="card" id="reconCard" style="grid-column:1 / -1">
+    <h2>⑤ 岔口漏读核对（<span class="mono">POST /api/reconcile</span>，亦在 /docs 的“岔口核对”分组）</h2>
+    <p class="muted" style="margin-top:0">
+      按入线顺序粘贴最多 50 个<b>已终判</b>送检号；放行道 / 剔除道 / 转人工道按<b>实际通过顺序</b>填写读到的单号，
+      漏读的那一格用 <span class="mono">null</span> 或 <span class="mono">""</span> 留空。
+      服务端枚举所有满足“每件只过一道、同道不超车”的合法对应，给出每件<b>所有可能出料道</b>；
+      只有全部可能去向都与网关终判不符才标记错道；记录无法对应全批报冲突，缺终判单号整批退回并列号。
+    </p>
+    <div class="recon-grid">
+      <div>
+        <label for="reconInput">核对请求 JSON</label>
+        <textarea id="reconInput" class="recon-input" spellcheck="false">{
+  "submission_ids": ["INS-...（按入线顺序，最多 50 个已终判单号）"],
+  "lanes": {
+    "pass":   ["INS-...", null],
+    "reject": ["INS-..."],
+    "manual": []
+  }
+}</textarea>
+        <div class="recon-actions">
+          <button type="button" id="reconLoadBtn" style="background:#334155;color:#e2e8f0">载入最近终判单号</button>
+          <button type="button" id="reconDemoBtn" style="background:#334155;color:#e2e8f0">填入 S1 漏读错道结构</button>
+          <button type="button" id="reconSubmitBtn">执行核对</button>
+        </div>
+        <div id="reconErr" class="err"></div>
+      </div>
+      <div id="reconBox">
+        <p class="muted">核对结果将显示在这里：确认错道的工件红色高亮、多解工件琥珀色；冲突 / 整批退回会列出冲突码与缺失单号。</p>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -221,6 +267,127 @@ async function refreshStats(){ try {
 refreshSlot(); refreshStats();
 setInterval(refreshSlot, 400);
 setInterval(refreshStats, 1500);
+
+// --------------------------------------------------------------- 岔口漏读核对
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderReconResult(status, d){
+  const box = $('reconBox');
+  if(status === 409 && d && d.check_status === 'rejected'){
+    const rows = (d.missing_final_verdicts || []).map(m =>
+      `<tr><td class="mono">${escapeHtml(m.submission_id)}</td>
+        <td>${m.reason === 'unknown' ? '网关无此单号' : '仍在处理中（无终判）'}</td>
+        <td class="muted">${escapeHtml(m.message || '')}</td></tr>`).join('');
+    box.innerHTML = `<div class="reject-box"><b>⛔ 整批退回：${(d.missing_final_verdicts||[]).length} 个单号查不到终判</b>
+        <div class="muted">${escapeHtml(d.message || '')}</div></div>
+      <table><thead><tr><th>送检号</th><th>原因</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>
+      <details><summary>原始响应 JSON</summary><pre>${escapeHtml(JSON.stringify(d, null, 2))}</pre></details>`;
+    return;
+  }
+  if(status === 409 && d && d.check_status === 'conflict'){
+    const cs = (d.conflicts || []).map(c =>
+      `<div class="conflict-box"><b class="mono">${escapeHtml(c.code)}</b><div>${escapeHtml(c.message)}</div>
+        <pre style="max-height:180px">${escapeHtml(JSON.stringify(c.details, null, 2))}</pre></div>`).join('');
+    box.innerHTML = `<div class="conflict-box"><b>🚫 通行记录与入线顺序无法对应全批工件（409 conflict）</b>
+        <div class="muted">${escapeHtml(d.message || '')}</div></div>${cs}
+      <details><summary>原始响应 JSON</summary><pre>${escapeHtml(JSON.stringify(d, null, 2))}</pre></details>`;
+    return;
+  }
+  if(status !== 200 || !d || d.check_status !== 'ok'){
+    box.innerHTML = `<div class="conflict-box"><b>请求失败 HTTP ${status}</b>
+      <pre>${escapeHtml(JSON.stringify(d, null, 2))}</pre></div>`;
+    return;
+  }
+  const s = d.summary || {};
+  let html = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      ${badge('共 ' + s.total + ' 件', 'b-coarse')}
+      ${badge('确认错道 ' + s.confirmed_wrong_lane, 'b-reject')}
+      ${badge('多解 ' + s.ambiguous, 'b-timeout')}
+      ${badge('唯一一致 ' + s.unique_consistent, 'b-pass')}
+      ${badge('合法对应 ' + s.solution_count + ' 种', 'b-p1')}
+      ${s.blank_cell_count ? badge('漏读格 ' + s.blank_cell_count, 'b-timeout') : ''}
+    </div>`;
+  html += `<table><thead><tr><th>#</th><th>送检号</th><th>网关终判</th><th>记录推断可能去向</th><th>结论</th></tr></thead><tbody>`;
+  for(const it of d.items || []){
+    const cls = it.wrong_lane ? 'row-wrong' : (it.ambiguous ? 'row-amb' : '');
+    const poss = (it.possible_destinations || []).map(destBadge).join(' ');
+    const concl = it.wrong_lane ? badge('错道', 'b-reject')
+      : (it.ambiguous ? badge('多解·不判错', 'b-timeout') : badge('一致', 'b-pass'));
+    html += `<tr class="${cls}"><td>${it.index + 1}</td>
+      <td class="mono">${escapeHtml(it.submission_id)}</td>
+      <td>${destBadge(it.gateway_destination)}<div class="muted">${escapeHtml(it.decision_source_cn || '')}</div></td>
+      <td>${poss}</td>
+      <td>${concl}<div class="muted">${escapeHtml(it.finding_cn || '')}</div></td></tr>`;
+  }
+  html += `</tbody></table>`;
+  if((d.blank_fills || []).length){
+    html += `<h2 style="margin-top:14px">漏读格推断（空格对应哪件）</h2>
+      <table><thead><tr><th>出料道</th><th>格位置</th><th>推断送检号</th></tr></thead><tbody>` +
+      d.blank_fills.map(f => `<tr><td>${escapeHtml(f.lane_cn)}</td><td>第 ${f.position_1based} 格</td>
+        <td class="mono">${escapeHtml(f.inferred_submission_id)}</td></tr>`).join('') + `</tbody></table>`;
+  }
+  const recon = d.reconstruction || {};
+  html += `<h2 style="margin-top:14px">一组合法还原（已补全漏读格，顺序即道内通过顺序）</h2><div class="kv">
+    <span class="muted">放行道</span><span class="mono">${(recon.pass || []).map(escapeHtml).join(' → ') || '—'}</span>
+    <span class="muted">剔除道</span><span class="mono">${(recon.reject || []).map(escapeHtml).join(' → ') || '—'}</span>
+    <span class="muted">转人工道</span><span class="mono">${(recon.manual || []).map(escapeHtml).join(' → ') || '—'}</span>
+  </div>`;
+  html += `<details><summary>原始响应 JSON</summary><pre>${escapeHtml(JSON.stringify(d, null, 2))}</pre></details>`;
+  $('reconBox').innerHTML = html;
+}
+
+$('reconSubmitBtn').addEventListener('click', async () => {
+  $('reconErr').textContent = '';
+  const btn = $('reconSubmitBtn');
+  btn.disabled = true;
+  let payload;
+  try {
+    payload = JSON.parse($('reconInput').value);
+  } catch(e){
+    $('reconErr').textContent = 'JSON 解析失败：' + e.message;
+    btn.disabled = false;
+    return;
+  }
+  try {
+    const r = await fetch('/api/reconcile', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+    });
+    let data;
+    try { data = await r.json(); } catch(e){ data = {raw: await r.text()}; }
+    renderReconResult(r.status, data);
+  } catch(e){
+    $('reconErr').textContent = '核对请求失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('reconLoadBtn').addEventListener('click', async () => {
+  try {
+    const d = await api('/api/inspections?limit=50');
+    const ids = (d.items || []).filter(i => i.destination).map(i => i.submission_id).reverse();
+    if(!ids.length){ $('reconErr').textContent = '最近没有已终判记录，请先在 ① 提交送检。'; return; }
+    $('reconInput').value = JSON.stringify(
+      {submission_ids: ids, lanes: {pass: [], reject: [], manual: []}}, null, 2);
+    $('reconErr').textContent = `已载入 ${ids.length} 个最近终判单号（列表按时间倒序，已反转为提交先后）；请在三道数组中按实际通过顺序填写，漏读格填 null 或 ""。`;
+  } catch(e){ $('reconErr').textContent = '载入最近单号失败：' + e.message; }
+});
+
+$('reconDemoBtn').addEventListener('click', async () => {
+  try {
+    const d = await api('/api/inspections?limit=50');
+    const ids = (d.items || []).filter(i => i.destination).map(i => i.submission_id).reverse();
+    if(ids.length < 4){ $('reconErr').textContent = '需要至少 4 个已终判记录才能填充 S1 演示结构。'; return; }
+    const [a, b, c, dd] = ids.slice(-4);
+    $('reconInput').value = JSON.stringify({
+      submission_ids: [a, b, c, dd],
+      lanes: {pass: [a, null], reject: [dd], manual: [c]}
+    }, null, 2);
+    $('reconErr').textContent = '已填入 S1“漏读错道”结构：放行道第 2 格留空、其余钉格固定。点“执行核对”查看推断；若 B（第 2 件）的网关终判不是 pass，将被标记为确认错道。';
+  } catch(e){ $('reconErr').textContent = '填充演示结构失败：' + e.message; }
+});
 </script>
 </body>
 </html>

@@ -1,0 +1,81 @@
+
+==============================================================================
+  0. 服务就绪与 OpenAPI 暴露核对接口
+==============================================================================
+  [PASS] GET /health 返回 ok  -- {"status": "ok", "service": "sorting-inference-gateway", "version": "1.0.0", "fine_slot_occupied": false}
+  [PASS] OpenAPI 含 POST /api/reconcile  -- paths=/api,/api/config,/api/fine-slot,/api/inspections,/api/inspections/{submission_id},/api/models,/api/models/{model_name}/duration,/api/reconcile,/api/stats,/health
+  [PASS] OpenAPI 组件含 LaneReconcileRequest schema
+  [PASS] GET /docs Swagger 页面可访问
+
+==============================================================================
+  S1. 漏读一格 -> 唯一还原 -> 确认错道（题目主场景）
+==============================================================================
+  [PASS] S1 批 A 真实终判 pass/coarse  -- INS-20261203201845-B047AF -> pass/coarse
+  [PASS] S1 批 B 真实终判 reject/coarse（核对对象）  -- INS-20261203201845-6F9941 -> reject/coarse
+  [PASS] S1 批 C 真实终判 manual/timeout  -- INS-20261203201845-9C8E69 -> manual/timeout
+  [PASS] S1 批 D 真实终判 reject/coarse  -- INS-20261203201845-96BECF -> reject/coarse
+  [PASS] S1 POST /api/reconcile 返回 200  -- status=200 body={'check_status': 'ok', 'reason': 'reconciled', 'message': '核对完成：4 件中确认错道 1 件，多解（记录不唯一）0 件，唯一且一致 3 件；通行记录共有 1 种合法对应（计数未截断）。', 'checked_at': '2026-12-03T20:18:46.040+00:00', 'batch_size': 4, 'lane_records': {'pass': {'lane_cn': '放行道', 'cell_count': 2, 'read_count': 1, 'blank_count': 1, 'blank_position
+  [PASS] S1 check_status=ok  -- ok
+  [PASS] S1 合法对应唯一（solution_count=1）  -- solution_count=1
+  [PASS] S1 确认错道恰好 1 件  -- summary={"total": 4, "confirmed_wrong_lane": 1, "ambiguous": 0, "unique_consistent": 3, "consistent_or_ambiguous": 3, "solution_count": 1, "blank_cell_count": 1, "blank_filled_count": 1}
+  [PASS] S1 错道件正是 B（网关 reject，记录推断 pass）  -- [{"index": 1, "submission_id": "INS-20261203201845-6F9941", "gateway_destination": "reject", "gateway_destination_cn": "剔除", "decision_source": "coarse", "decision_source_cn": "粗筛", "possible_destinations": ["pass"], "possible_destinations_cn": ["放行道"], "possible_destination_count": 1, "ambiguous": false, "wrong_lane": true, "finding": "all_possible_destinations_disagree_with_gateway_verdict", "fi
+  [PASS] S1 B 的判定原因码为 all_possible_disagree  -- all_possible_destinations_disagree_with_gateway_verdict
+  [PASS] S1 漏读格被推断为 B（blank_fills）  -- [{"lane": "pass", "lane_cn": "放行道", "position": 1, "position_1based": 2, "inferred_submission_id": "INS-20261203201845-6F9941", "entry_index": 1}]
+  [PASS] S1 还原的放行道顺序=[A,B]  -- {"pass": ["INS-20261203201845-B047AF", "INS-20261203201845-6F9941"], "reject": ["INS-20261203201845-96BECF"], "manual": ["INS-20261203201845-9C8E69"]}
+  [PASS] S1 其余件 B047AF 无错道且唯一指向 pass  -- poss=['pass'] wrong=False
+  [PASS] S1 其余件 9C8E69 无错道且唯一指向 manual  -- poss=['manual'] wrong=False
+  [PASS] S1 其余件 96BECF 无错道且唯一指向 reject  -- poss=['reject'] wrong=False
+  [PASS] S1 别名路径 /api/lane-check + 中文字段 + 空串返回 200  -- status=200
+  [PASS] S1 别名形态同样判定 B 错道 1 件  -- {"total": 4, "confirmed_wrong_lane": 1, "ambiguous": 0, "unique_consistent": 3, "consistent_or_ambiguous": 3, "solution_count": 1, "blank_cell_count": 1, "blank_filled_count": 1}
+
+==============================================================================
+  S2. 通行记录多解：终判在可能集合内 -> 只标 ambiguous，不判错
+==============================================================================
+  [PASS] S2 批 D8E87B 已终判  -- pass/coarse
+  [PASS] S2 批 DFAA7C 已终判  -- reject/fine
+  [PASS] S2 批 505BD8 已终判  -- reject/fine
+  [PASS] S2 批 F6C62E 已终判  -- reject/coarse
+  [PASS] S2 两个模糊件精检终判均为 reject（与构造的核对答案一致）  -- F=reject/fine G=reject/fine
+  [PASS] S2 POST /api/reconcile 返回 200  -- status=200 body={'check_status': 'ok', 'reason': 'reconciled', 'message': '核对完成：4 件中确认错道 0 件，多解（记录不唯一）2 件，唯一且一致 2 件；通行记录共有 2 种合法对应（计数未截断）。', 'checked_at': '2026-12-03T20:18:46.437+00:00', 'batch_size': 4, 'lane_records': {'pass': {'lane_cn': '放行道', 'cell_count': 2, 'read_count': 1, 'blank_count': 1, 'blank_position
+  [PASS] S2 合法对应数=2（多解）  -- solution_count=2
+  [PASS] S2 不确认任何错道（终判均在可能集合内）  -- {"total": 4, "confirmed_wrong_lane": 0, "ambiguous": 2, "unique_consistent": 2, "consistent_or_ambiguous": 4, "solution_count": 2, "blank_cell_count": 2, "blank_filled_count": 2}
+  [PASS] S2 标记 2 个多解件  -- ambiguous=2
+  [PASS] S2 E 唯一可能 pass  -- ['pass']
+  [PASS] S2 H 唯一可能 reject  -- ['reject']
+  [PASS] S2 F/G 可能去向均为 [pass, reject] 且 ambiguous=true  -- F=['pass', 'reject'] G=['pass', 'reject']
+
+==============================================================================
+  S3. 无解 / 无法对应全批 -> 409 conflict 并给出冲突码
+==============================================================================
+  [PASS] S3a 格数不符返回 409  -- status=409
+  [PASS] S3a check_status=conflict 且含 lane_cell_count_mismatch  -- codes={'lane_cell_count_mismatch'}
+  [PASS] S3b 锚点顺序矛盾返回 409  -- status=409
+  [PASS] S3b 含 no_valid_reconstruction  -- codes={'no_valid_reconstruction'}
+  [PASS] S3c 批外/重复记录返回 409  -- status=409
+  [PASS] S3c 同时报 lane_id_not_in_batch 与 duplicate_lane_read  -- codes={'lane_id_not_in_batch', 'duplicate_lane_read', 'lane_cell_count_mismatch'}
+
+==============================================================================
+  S4. 送检号查不到终判 -> 整批退回并列出单号（409 rejected）
+==============================================================================
+  [PASS] S4 未知单号返回 409  -- status=409
+  [PASS] S4 check_status=rejected / reason=missing_final_verdicts  -- rejected
+  [PASS] S4 退回列表含两个未知单号且 reason=unknown  -- {"INS-RECON-MISSING-1": "unknown", "INS-RECON-MISSING-2": "unknown"}
+  [PASS] S4b 处理中单号 + 未知单号整批退回 409  -- status=409 body={'check_status': 'rejected', 'reason': 'missing_final_verdicts', 'message': '整批退回：2 个送检号查不到网关终判，请确认单号均来自本网关且已终判（decided/manual）后重新提交。', 'checked_at': '2026-12-03T20:18:46.446+00:00', 'batch_size': 2, 
+  [PASS] S4b 处理中单号原因 not_terminal、未知号原因 unknown  -- {"INS-20261203201846-44D374": "not_terminal", "INS-RECON-MISSING-X": "unknown"}
+
+==============================================================================
+  S5. 请求结构非法 -> 422
+==============================================================================
+  [PASS] 422 校验：空对象  -- status=422
+  [PASS] 422 校验：空入线列表  -- status=422
+  [PASS] 422 校验：51 个单号  -- status=422
+  [PASS] 422 校验：重复单号  -- status=422
+  [PASS] 422 校验：道记录不是数组  -- status=422
+
+  核对实测脚本总耗时 0.5s，目标服务：http://127.0.0.1:8010
+  说明：S1/S2/S3 的响应样例与完整断言见 --json-out 报告。
+  断言结果已写入 /workspace/reports/reconcile_result.json
+
+------------------------------------------------------------------------------
+  断言合计 49 项，通过 49，失败 0
+------------------------------------------------------------------------------

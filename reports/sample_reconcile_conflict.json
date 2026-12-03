@@ -1,0 +1,81 @@
+{
+  "http_status": 409,
+  "request": {
+    "submission_ids": [
+      "INS-20261203201903-DCE170",
+      "INS-20261203201903-80A448",
+      "INS-20261203201903-9BD962",
+      "INS-20261203201903-B3318D"
+    ],
+    "lanes": {
+      "pass": [
+        "INS-20261203201903-DCE170"
+      ],
+      "reject": [
+        "INS-20261203201903-80A448"
+      ],
+      "manual": [
+        "INS-20261203201903-9BD962"
+      ]
+    }
+  },
+  "response": {
+    "check_status": "conflict",
+    "reason": "lane_records_cannot_match_batch",
+    "message": "通行记录与入线顺序无法对应到全批工件，请核对道内顺序、漏读格与单号。",
+    "checked_at": "2026-12-03T20:19:03.293+00:00",
+    "batch_size": 4,
+    "lane_records": {
+      "pass": {
+        "lane_cn": "放行道",
+        "cell_count": 1,
+        "read_count": 1,
+        "blank_count": 0,
+        "blank_positions": [],
+        "entries": [
+          "INS-20261203201903-DCE170"
+        ]
+      },
+      "reject": {
+        "lane_cn": "剔除道",
+        "cell_count": 1,
+        "read_count": 1,
+        "blank_count": 0,
+        "blank_positions": [],
+        "entries": [
+          "INS-20261203201903-80A448"
+        ]
+      },
+      "manual": {
+        "lane_cn": "转人工道",
+        "cell_count": 1,
+        "read_count": 1,
+        "blank_count": 0,
+        "blank_positions": [],
+        "entries": [
+          "INS-20261203201903-9BD962"
+        ]
+      }
+    },
+    "conflict_count": 1,
+    "conflicts": [
+      {
+        "code": "lane_cell_count_mismatch",
+        "message": "三道通行格总数 3 与入线批件数 4 不一致（漏读格也必须保留为空位；每件只过一道）",
+        "details": {
+          "batch_size": 4,
+          "lane_cell_total": 3,
+          "per_lane_cell_count": {
+            "pass": 1,
+            "reject": 1,
+            "manual": 1
+          },
+          "missing_cells": 1,
+          "extra_cells": 0
+        }
+      }
+    ],
+    "items": [],
+    "summary": null
+  }
+}

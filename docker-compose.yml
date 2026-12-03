@@ -3,15 +3,19 @@
 # 启动网关：
 #   docker compose up --build
 # 打开：
-#   http://localhost:8000/docs      （提交划痕长度/亮度差/判定时限）
-#   http://localhost:8000/          （可视化面板）
+#   http://localhost:8000/docs      （提交划痕长度/亮度差/判定时限；“岔口核对”分组含 /api/reconcile）
+#   http://localhost:8000/          （可视化面板，含⑤岔口漏读核对卡片）
 #
-# 一键跑端到端实测（粗筛分流 + 超时占位 + 优先级）：
+# 一键跑端到端实测（粗筛分流 + 超时占位 + 优先级，41 项断言）：
 #   docker compose --profile verify up --build --abort-on-container-exit verify
+#
+# 一键跑岔口漏读核对实测（漏读错道 / 多解 / 无解冲突 / 缺终判退回 / 422，49 项断言）：
+#   docker compose --profile reconcile-verify up --build --abort-on-container-exit reconcile-verify
 #
 # 宿主机无 Docker 时也可直接：
 #   python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 #   python scripts/verify_scenario.py --base-url http://127.0.0.1:8000
+#   python scripts/verify_reconcile.py --base-url http://127.0.0.1:8000
 
 services:
   gateway:
@@ -50,4 +54,18 @@ services:
       gateway:
         condition: service_healthy
     command: ["python", "scripts/verify_scenario.py", "--base-url", "http://gateway:8000"]
+    restart: "no"
+
+  # 岔口漏读核对 API 的端到端实测（S1 漏读错道 / S2 多解 / S3 无解冲突 /
+  # S4 缺终判整批退回 / S5 结构 422，共 49 项断言），仅在 --profile reconcile-verify 时启动
+  reconcile-verify:
+    image: gsb-sorting-gateway:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["reconcile-verify"]
+    depends_on:
+      gateway:
+        condition: service_healthy
+    command: ["python", "scripts/verify_reconcile.py", "--base-url", "http://gateway:8000"]
     restart: "no"

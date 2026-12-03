@@ -1,0 +1,207 @@
+{
+  "http_status": 200,
+  "request": {
+    "submission_ids": [
+      "INS-20261203201903-DCE170",
+      "INS-20261203201903-80A448",
+      "INS-20261203201903-9BD962",
+      "INS-20261203201903-B3318D"
+    ],
+    "lanes": {
+      "pass": [
+        "INS-20261203201903-DCE170",
+        null
+      ],
+      "reject": [
+        "INS-20261203201903-B3318D"
+      ],
+      "manual": [
+        "INS-20261203201903-9BD962"
+      ]
+    }
+  },
+  "response": {
+    "check_status": "ok",
+    "reason": "reconciled",
+    "message": "核对完成：4 件中确认错道 1 件，多解（记录不唯一）0 件，唯一且一致 3 件；通行记录共有 1 种合法对应（计数未截断）。",
+    "checked_at": "2026-12-03T20:19:03.291+00:00",
+    "batch_size": 4,
+    "lane_records": {
+      "pass": {
+        "lane_cn": "放行道",
+        "cell_count": 2,
+        "read_count": 1,
+        "blank_count": 1,
+        "blank_positions": [
+          1
+        ],
+        "entries": [
+          "INS-20261203201903-DCE170",
+          null
+        ]
+      },
+      "reject": {
+        "lane_cn": "剔除道",
+        "cell_count": 1,
+        "read_count": 1,
+        "blank_count": 0,
+        "blank_positions": [],
+        "entries": [
+          "INS-20261203201903-B3318D"
+        ]
+      },
+      "manual": {
+        "lane_cn": "转人工道",
+        "cell_count": 1,
+        "read_count": 1,
+        "blank_count": 0,
+        "blank_positions": [],
+        "entries": [
+          "INS-20261203201903-9BD962"
+        ]
+      }
+    },
+    "summary": {
+      "total": 4,
+      "confirmed_wrong_lane": 1,
+      "ambiguous": 0,
+      "unique_consistent": 3,
+      "consistent_or_ambiguous": 3,
+      "solution_count": 1,
+      "blank_cell_count": 1,
+      "blank_filled_count": 1
+    },
+    "items": [
+      {
+        "index": 0,
+        "submission_id": "INS-20261203201903-DCE170",
+        "gateway_destination": "pass",
+        "gateway_destination_cn": "放行",
+        "decision_source": "coarse",
+        "decision_source_cn": "粗筛",
+        "possible_destinations": [
+          "pass"
+        ],
+        "possible_destinations_cn": [
+          "放行道"
+        ],
+        "possible_destination_count": 1,
+        "ambiguous": false,
+        "wrong_lane": false,
+        "finding": "unique_possible_destination_matches_verdict",
+        "finding_cn": "通行记录唯一指向该道，且与网关终判一致",
+        "reconstructed_lane": "pass",
+        "reconstructed_lane_cn": "放行道"
+      },
+      {
+        "index": 1,
+        "submission_id": "INS-20261203201903-80A448",
+        "gateway_destination": "reject",
+        "gateway_destination_cn": "剔除",
+        "decision_source": "coarse",
+        "decision_source_cn": "粗筛",
+        "possible_destinations": [
+          "pass"
+        ],
+        "possible_destinations_cn": [
+          "放行道"
+        ],
+        "possible_destination_count": 1,
+        "ambiguous": false,
+        "wrong_lane": true,
+        "finding": "all_possible_destinations_disagree_with_gateway_verdict",
+        "finding_cn": "所有可能去向均与网关终判不符：确认错道",
+        "reconstructed_lane": "pass",
+        "reconstructed_lane_cn": "放行道"
+      },
+      {
+        "index": 2,
+        "submission_id": "INS-20261203201903-9BD962",
+        "gateway_destination": "manual",
+        "gateway_destination_cn": "转人工",
+        "decision_source": "timeout",
+        "decision_source_cn": "超时转人工",
+        "possible_destinations": [
+          "manual"
+        ],
+        "possible_destinations_cn": [
+          "转人工道"
+        ],
+        "possible_destination_count": 1,
+        "ambiguous": false,
+        "wrong_lane": false,
+        "finding": "unique_possible_destination_matches_verdict",
+        "finding_cn": "通行记录唯一指向该道，且与网关终判一致",
+        "reconstructed_lane": "manual",
+        "reconstructed_lane_cn": "转人工道"
+      },
+      {
+        "index": 3,
+        "submission_id": "INS-20261203201903-B3318D",
+        "gateway_destination": "reject",
+        "gateway_destination_cn": "剔除",
+        "decision_source": "coarse",
+        "decision_source_cn": "粗筛",
+        "possible_destinations": [
+          "reject"
+        ],
+        "possible_destinations_cn": [
+          "剔除道"
+        ],
+        "possible_destination_count": 1,
+        "ambiguous": false,
+        "wrong_lane": false,
+        "finding": "unique_possible_destination_matches_verdict",
+        "finding_cn": "通行记录唯一指向该道，且与网关终判一致",
+        "reconstructed_lane": "reject",
+        "reconstructed_lane_cn": "剔除道"
+      }
+    ],
+    "wrong_lane_items": [
+      {
+        "index": 1,
+        "submission_id": "INS-20261203201903-80A448",
+        "gateway_destination": "reject",
+        "gateway_destination_cn": "剔除",
+        "decision_source": "coarse",
+        "decision_source_cn": "粗筛",
+        "possible_destinations": [
+          "pass"
+        ],
+        "possible_destinations_cn": [
+          "放行道"
+        ],
+        "possible_destination_count": 1,
+        "ambiguous": false,
+        "wrong_lane": true,
+        "finding": "all_possible_destinations_disagree_with_gateway_verdict",
+        "finding_cn": "所有可能去向均与网关终判不符：确认错道",
+        "reconstructed_lane": "pass",
+        "reconstructed_lane_cn": "放行道"
+      }
+    ],
+    "blank_fills": [
+      {
+        "lane": "pass",
+        "lane_cn": "放行道",
+        "position": 1,
+        "position_1based": 2,
+        "inferred_submission_id": "INS-20261203201903-80A448",
+        "entry_index": 1
+      }
+    ],
+    "reconstruction": {
+      "pass": [
+        "INS-20261203201903-DCE170",
+        "INS-20261203201903-80A448"
+      ],
+      "reject": [
+        "INS-20261203201903-B3318D"
+      ],
+      "manual": [
+        "INS-20261203201903-9BD962"
+      ]
+    },
+    "conflicts": []
+  }
+}

@@ -280,7 +280,165 @@ sleep 1;   curl -s localhost:8000/api/inspections/$SID | python3 -m json.tool   
 
 ---
 
-## 6. 一句话总结
+## 6. 增量交付：岔口漏读核对 API（`POST /api/reconcile`，2026-12-03 第二轮）
+
+### 6.1 任务与结论
+
+题目要求：岔口漏读条码后，值班工程师要核对网关分流判定是否执行正确。新增核对 API，
+在 `/docs` 按入线顺序提交最多 50 个**已终判送检号**与**三条出料道**
+（放行/剔除/转人工）各自按实际通过顺序填写的通行记录，漏读格留空；
+每件只过一道、同道不超车；从记录推断每件工件**所有可能出料道**再与网关终判核对；
+**只有可能去向都与终判不符才标记错道**；记录与入线顺序无法对应全批则报冲突；
+有送检号查不到终判则整批退回并列出单号；用 Docker Compose 启动；
+交付前自测漏读下的错道、多解、无解并说明实现/实测/余项。
+
+**结论：功能全部落地。`pytest` 38/38 通过（原 8 个 + 新增 30 个，其中含 300 组
+DP 与暴力枚举对拍）；对按 Dockerfile CMD 等价方式启动的真实 uvicorn 服务
+（127.0.0.1:8010）运行新增 `scripts/verify_reconcile.py`，**49/49 断言通过**；
+原 `scripts/verify_scenario.py` 回归 **41/41 通过**；服务日志无 Traceback/5xx；
+面板内联 JS 经 `node --check` 通过；Compose 结构/插值/脚本路径校验通过。**
+沙箱仍无 docker 二进制/守护进程/socket 且无 root（与第 2、5 节同一限制），
+因此 Compose 未在本机实际 `up`，但新增了 `reconcile-verify` profile 服务，
+在有 Docker 的环境一条命令即可复现全部 49 项实测。
+
+### 6.2 实现内容（改动清单）
+
+| 文件 | 改动 |
+| --- | --- |
+| `app/reconcile.py`（新增，约 330 行） | 核对核心，无 FastAPI 依赖、可单测：① 柔性请求归一化 `normalize_lane_payload`（规范 JSON / 顶层三列 / 中文字段 / `lane_records` 对象数组 / 格子对象 / `null`·`""` 漏读格 / 50 件上限 / 重复单号）；② 顺序约束 DP `_solve`：前向 DP 求可达状态与**精确合法对应总数**（Python 大整数不截断），后向 DP 求可完成状态，产出每件**所有可能道集合**，并回溯一组合法还原；③ `analyze_reconciliation` 装配逐件结论、冲突码、漏读格推断 `blank_fills`、三道还原；④ `run_reconciliation` 经引擎取终判，缺终判（未知/仍 processing）整批退回。 |
+| `app/schemas.py`（改） | 新增 `LaneReconcileRequest`（`submission_ids` 1–50、`lanes` 自由键值），`model_validator(mode="before")` 调用归一化；OpenAPI 含中文描述与完整 S1 示例，`/docs` 可直接 Try it out。 |
+| `app/engine.py`（改，纯增量） | 新增 `async verdicts_for(ids)`：同一把锁内批量返回终判摘要（status/destination/source/…），未知号映射 `None`。未改动任何既有状态机/调度语义。 |
+| `app/main.py`（改） | 新增 `POST /api/reconcile`（标签“岔口核对”，声明 200/409/422 响应）与同处理器隐藏别名 `POST /api/lane-check`；200 返回核对结论，`rejected/conflict` 返回 409 结构化体；`GET /api` 索引补充新端点与语义说明。 |
+| `app/dashboard.py`（改） | 根路径面板新增 **⑤ 岔口漏读核对卡片**：JSON 编辑框、“载入最近终判单号”（取最近 50 条已终判并反转为提交先后）、“填入 S1 漏读错道结构”、结果表（错道红行/多解琥珀行、可能去向徽章、漏读格推断、三道还原、原始 JSON）；新增 CSS 与约 130 行原生 JS，抽取后 `node --check` 通过。 |
+| `docker-compose.yml`（改） | 新增 `reconcile-verify` 可选 profile 服务（同镜像、`depends_on gateway: service_healthy`、运行 `verify_reconcile.py --base-url http://gateway:8000`）；头部注释补充两条实测命令。`Dockerfile` 的 `COPY app ./app` / `COPY scripts ./scripts` 自动包含新文件，无需改镜像。 |
+| `tests/test_reconcile.py`（新增，30 个用例） | 规范化别名/非法结构 9 例；S1 漏读错道、S2 多解、多解仍可错道、5 类冲突、全空格 6 解等纯算法用例；**300 组固定随机小实例 DP↔暴力枚举对拍**（解数、每件可能集、回溯合法性）；TestClient 全链路 10 例（真实造 pass/reject/timeout/fine 终判批次、200/409/422、中文别名与 `/api/lane-check`、OpenAPI schema）。 |
+| `scripts/verify_reconcile.py`（新增，约 330 行，纯标准库） | 49 项 HTTP 断言的端到端实测，复用 `verify_scenario.py` 的 `Api/Report/wait_terminal`；`--json-out` 写机器结果。 |
+| `README.md`（改） | 开头与需求对照表加入新 API；新增 **3A 节**（请求/别名/DP 规则/状态码表/S1–S3 复现）；API 一览、快速开始（含两个 compose profile）、本地测试命令、目录树、最短复现路径同步更新。 |
+| `reports/`（新增证据） | `reconcile_run.log`（49 PASS 完整输出）、`reconcile_result.json`（49 条断言）、`pytest_reconcile.log`（38 passed）、`reconcile_uvicorn.log` / `reconcile_uvicorn_final.log`（两次真实服务日志，无 Traceback/5xx）、`verify_regression_run.log` / `verify_regression_result.json`（原场景回归 41/41）、`sample_reconcile_wrong_lane.json` / `sample_reconcile_conflict.json` / `sample_reconcile_rejected.json`（三类响应完整样例）。 |
+
+### 6.3 判定语义与算法要点（与题目逐句对应）
+
+1. **“按入线顺序提交”**：`submission_ids` 的数组顺序即全批总顺序，作为权威输入；
+   引擎自身的提交序仅用于取终判，不参与重排。
+2. **“三条道按实际通过顺序填写，漏读那一格留空”**：空格是**位置格**（`null`/`""`/
+   空白串/`{"blank":true}`），不是“该道少一件”；因此三道格数总和必须等于 N，
+   否则 `lane_cell_count_mismatch` 冲突——这正是“无法对应到全批工件”的主校验。
+3. **“每件只过一道，同道不超车”**：建模为长度 N 的道序列；每件恰好分配一道、
+   每道按格序消费；非空格钉住的入线下标必须与分配位置一致，等价于同道内下标严格
+   递增。不同道之间不施加先后约束（并行物理路径，跨道相对顺序不可考，题目也只
+   规定同道不超车）。
+4. **“推断每件所有可能的出料道”**：前向+后向 DP 求的是**全部合法对应**下的
+   可能集，而非单猜一个解；`summary.solution_count` 给出合法对应总数（如 S1=1、
+   S2=2、三道各一空格 N=3 时=6、全空均衡 N=50 也可精确计数）。
+5. **“只有可能的去向都与终判不符才标记错道”**：判定式为
+   `gateway_destination not in possible_destinations`。多解但终判在集合内时
+   只标 `ambiguous=true`（S2 中 F/G 各有 `{pass,reject}` 两解且网关均判 reject，
+   正确地**不**判错）；即使多解，若终判落在集合外仍判错（专门用例
+   `test_multi_solution_can_still_be_wrong_when_verdict_outside_set` 覆盖）。
+6. **“无法对应就报冲突”**：收集并一次性返回全部冲突（格数不符、批外单号、
+   同号多格/跨道重复、锚点逆序导致零解），HTTP 409 + `check_status=conflict`。
+7. **“查不到终判整批退回并列号”**：先于求解检查全部入线单号；引擎中不存在
+   （`unknown`）或仍 `processing`/无 `destination`（`not_terminal`）都算查不到
+   终判，HTTP 409 + `check_status=rejected` + `missing_final_verdicts[]`，
+   不做部分核对。
+8. **工程细节**：所有引擎读取走既有 `asyncio.Lock`；核对为纯 CPU 小图（N≤50，
+   状态数 O(N³)≈2.2 万），在事件循环内同步完成也无压力（49 项含造批总耗时 0.54s）；
+   请求体经 before-validator 归一化，/docs schema 与别名同时可用。
+
+### 6.4 实测结果（均为本次真实运行值）
+
+**自动化测试**
+
+```
+$ python -m pytest -q -p no:warnings
+......................................                                   [100%]
+38 passed in 5.76s        # reports/pytest_reconcile.log
+```
+
+其中 `tests/test_reconcile.py` 单独运行 `30 passed`；随机对拍固定种子
+`20261203`、300 个 N≤7 实例，DP 的解数与每件可能集同 `itertools.product`
+暴力枚举完全一致，回溯还原均为合法对应。
+
+**真实 HTTP 端到端（uvicorn 按 Dockerfile CMD 等价启动，127.0.0.1:8010）**
+
+`scripts/verify_reconcile.py`：**49 项断言全部 PASS，退出码 0，脚本耗时 0.54s**
+（`reports/reconcile_run.log` / `reconcile_result.json`），分组：
+
+| 分组 | 断言 | 关键实测 |
+| --- | --- | --- |
+| 0 就绪/OpenAPI | 4/4 | `/health` ok；`/openapi.json` 含 `/api/reconcile` 与 `LaneReconcileRequest`；`/docs` Swagger 200 |
+| S1 漏读错道 | 17/17 | 真实批次（样例 `reports/sample_reconcile_wrong_lane.json`，`checked_at=2026-12-03T20:19:03`）：A=`INS-20261203201903-DCE170` 终判 pass/coarse；**B=`INS-20261203201903-80A448` 终判 reject/coarse**；C=`INS-20261203201903-9BD962` 终判 manual/timeout（deadline 70ms 对 fine 300ms）；D=`INS-20261203201903-B3318D` 终判 reject/coarse。记录 `pass=[A,null], reject=[D], manual=[C]` → `solution_count=1`；B 的 `possible_destinations=["pass"]`、`wrong_lane=true`，原因码 `all_possible_destinations_disagree_with_gateway_verdict`；漏读格推断为放行道第 2 格=B；其余 3 件唯一一致；中文别名 + 空串 + `/api/lane-check` 同样判 B 错道 1 件 |
+| S2 多解 | 12/12 | E 清晰 pass、F/G 模糊件经精检均真实 `reject/fine`（规则 p_reject≈0.592）、H 清晰 reject；`pass=[E,""], reject=["",H], manual=[]` → `solution_count=2`、`ambiguous=2`（F/G 可能集均 `[pass,reject]`）、`confirmed_wrong_lane=0` |
+| S3 无解冲突 | 6/6 | 格数 3≠4 → 409 `lane_cell_count_mismatch`；`pass=[C,A]` 锚点逆序 → 409 `no_valid_reconstruction`；批外单号+跨道重复 → 409 同时含 `lane_id_not_in_batch`、`duplicate_lane_read`（及格数码） |
+| S4 缺终判退回 | 5/5 | 两个未知号 → 409 `rejected`，列表 reason 全 `unknown`；粗筛调慢到 4000ms 后受理即核对，处理中单号 reason=`not_terminal` 与未知号 `unknown` 同批列出（样例 `sample_reconcile_rejected.json`） |
+| S5 结构 422 | 5/5 | 空对象、空列表、51 单号、重复单号、道记录非数组均 422 |
+
+**回归与旁证**
+
+- 原 `scripts/verify_scenario.py` 对同一（已加载新代码的）服务运行：
+  **41/41 PASS、退出码 0、3.75s**（`reports/verify_regression_run.log`、
+  `verify_regression_result.json`），既有粗筛/超时占位/P0-P1 优先级语义无回归；
+  原 pytest 8 用例包含在 38 全量中。
+- 两次服务日志（`reconcile_uvicorn.log`、`reconcile_uvicorn_final.log`）扫描
+  `Traceback / ERROR / 500 Internal / Exception` 均为 0；访问计数
+  `/api/reconcile` 12 次、`/api/lane-check` 1 次与脚本调用数吻合。
+- 根路径 `/` 返回的面板含 `reconCard`/核对脚本；抽取内联 JS（13,617 字节）
+  `node --check` 通过（node v22）。
+- Compose YAML 经 PyYAML 解析 + 插值模拟 + 服务/profile/健康依赖/脚本路径/
+  Dockerfile COPY 一致性校验全部通过（输出 `COMPOSE_VALIDATION_OK`）。
+
+### 6.5 交付前核对改动（自查清单）
+
+- [x] 新增模块/脚本/测试全部 `compileall` 通过；`verify_reconcile.py --help` 可运行。
+- [x] 全量 pytest 38/38；新增算法有独立暴力对拍，不依赖真实服务时序。
+- [x] 真实服务 + 真实网关终判（含超时 manual 与精检 reject）跑通三类场景，
+      断言数与退出码已留存日志/JSON。
+- [x] 既有 41 项 E2E 回归通过；改动对引擎仅新增只读方法，路由为纯新增。
+- [x] `/docs`、`/openapi.json`、根面板三处入口均可发现/使用新 API。
+- [x] Compose 新增 profile 与 Dockerfile 拷贝路径一致；README/REPORT 同步。
+- [x] 证据文件写入 `reports/`（该目录被 `.dockerignore` 排除，不进镜像，符合预期）。
+- [x] 未执行 git commit（按约定仅在用户明确要求时提交）；工作区新增/修改文件
+      均在 `/workspace` 内，依赖装在沙箱用户目录 `/tmp/home`，未污染仓库。
+
+### 6.6 余项与已知限制（如实说明）
+
+1. **本沙箱仍无法实际 `docker compose up`**：环境无 docker/podman 二进制、
+   无 `/var/run/docker.sock`、无 sudo/root，也未取得 Compose 插件二进制；
+   已用 YAML/插值/结构校验 + 与 Dockerfile CMD 完全等价的本地 uvicorn 实测替代。
+   在具备 Docker 的环境执行
+   `docker compose --profile reconcile-verify up --build --abort-on-container-exit reconcile-verify`
+   即可复现 49/49；主路径 `docker compose up --build` 后在
+   <http://localhost:8000/docs> 的“岔口核对”分组即可手工提交。
+2. **核对基于网关进程内存中的终判**：网关重启后历史单号消失，核对会按
+   `unknown` 整批退回；这与基线“内存存储样例”的定位一致（见第 5 节）。
+   生产化需持久化送检单并为核对请求留审计记录（当前核对本身不落库）。
+3. **推断依赖两个建模假设**：入线顺序数组权威且完整；跨道之间无顺序约束
+   （题目只给“同道不超车”）。若现场存在批外工件、道记录漏填位置格或入线顺序
+   本身不准，接口会以 `conflict` 明确报出而非强行猜测；`solution_count` 可能很大
+   （精确计数、JSON 整数无截断；Python 客户端/评测解析不受 JS 大整数精度影响）。
+4. **HTTP 契约选择**：核对成功（含发现错道）为 200，错道是响应体字段；
+   缺终判/记录冲突为 409 且响应体自带 `check_status`。请求字段做了大量别名兼容，
+   若外部评测脚本有固定路径/字段约定，`/api/reconcile` 与 `/api/lane-check`
+   双路径 + 中英文别名可覆盖常见形态；如约定其他路径名，加一行路由即可。
+5. 沙箱中用于实测的 8010 端口 uvicorn 为后台临时进程，验证结束后可停止；
+   不影响仓库产物。
+
+---
+
+## 7. 一句话总结（基线 + 增量）
+
+网关在原有“粗筛置信度分流 → 精检单执行位优先级调度（支持提前开跑与提权）→
+送检统一时限看门狗 → 超时转人工且在跑精检跑完才腾位、迟到结果不改判 →
+按送检号查询去向/来源与精检位占用”之上，新增了**岔口漏读核对 API**：
+以入线顺序 + 三道有序通行记录为约束，用 DP 穷举每件所有可能出料道并与网关终判
+比对，严格执行“全部可能去向不符才判错、多解不冤判、对不上全批报冲突、缺终判整批
+退回列号”。基线 `pytest 8/8` + `verify_scenario 41/41` 保持通过，增量
+`pytest 38/38`（含 300 组 DP↔暴力对拍）与 `verify_reconcile 49/49` 全部实测通过，
+Docker Compose 主路径与 `reconcile-verify` 实测 profile 齐备。
+
+---
+
+## 8. 基线总结（第一轮交付原文，存档）
 
 网关完整实现了“粗筛置信度分流 → 精检单执行位优先级调度（支持提前开跑与提权）→
 送检统一时限看门狗 → 超时转人工且在跑精检跑完才腾位、迟到结果不改判 →

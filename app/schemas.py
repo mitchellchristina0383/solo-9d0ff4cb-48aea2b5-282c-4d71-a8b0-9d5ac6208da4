@@ -1,9 +1,11 @@
 """FastAPI 请求/响应相关的 Pydantic 模型（也是 /docs 的表单 schema）。"""
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+
+from .reconcile import normalize_lane_payload
 
 
 class InspectionCreate(BaseModel):
@@ -101,3 +103,78 @@ class ModelDurationUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     duration_ms: int = Field(..., ge=0, le=10_000, description="该模型的模拟推理耗时（毫秒），0 表示不模拟等待")
+
+
+class LaneReconcileRequest(BaseModel):
+    """岔口漏读核对请求（``POST /api/reconcile``）。
+
+    规范形态（/docs 示例即此形态）::
+
+        {
+          "submission_ids": ["INS-...01", "INS-...02", ...],   # 按入线顺序，1..50 个已终判送检号
+          "lanes": {
+            "pass":   ["INS-...01", null, "INS-...03"],         # 放行道，按实际通过顺序；漏读格 null/""
+            "reject": ["INS-...04"],                            # 剔除道
+            "manual": []                                         # 转人工道（没有则空数组）
+          }
+        }
+
+    兼容形态：顶层 ``pass_lane/reject_lane/manual_lane`` 或直接 ``pass/reject/manual``
+    数组；中文字段 ``入线顺序`` 与 ``放行道/剔除道/转人工道``；容器键
+    ``lane_records / 通行记录``（dict 或 ``[{"lane": ..., "records": [...]}]``）；
+    格子也接受 ``{"submission_id": "..."}`` 对象。所有别名在
+    ``app.reconcile.normalize_lane_payload`` 中归一化。
+    """
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="ignore",
+        json_schema_extra={
+            "example": {
+                "submission_ids": [
+                    "INS-20261203090000-AAAAAA",
+                    "INS-20261203090001-BBBBBB",
+                    "INS-20261203090002-CCCCCC",
+                    "INS-20261203090003-DDDDDD",
+                ],
+                "lanes": {
+                    "pass": ["INS-20261203090000-AAAAAA", None],
+                    "reject": ["INS-20261203090003-DDDDDD"],
+                    "manual": ["INS-20261203090002-CCCCCC"],
+                },
+            }
+        },
+    )
+
+    submission_ids: list[str] = Field(
+        ...,
+        min_length=1,
+        max_length=50,
+        description=(
+            "全批已终判送检号，**严格按入线顺序**排列，最多 50 个；"
+            "每个单号都必须能在网关查到 decided/manual 终判，否则整批退回并列出缺失单号。"
+        ),
+        json_schema_extra={"example": ["INS-20261203090000-AAAAAA", "INS-20261203090001-BBBBBB"]},
+    )
+    lanes: dict[str, list[Optional[str]]] = Field(
+        default_factory=dict,
+        description=(
+            "三条出料道的通行记录，键为 pass（放行道）/ reject（剔除道）/ manual（转人工道）；"
+            "每个数组按该道**实际通过顺序**填写读到的送检号，漏读的那一格填 null 或空字符串。"
+            "三道格数总和必须等于 submission_ids 数量（空格也算一格）。"
+        ),
+        json_schema_extra={
+            "example": {
+                "pass": ["INS-...01", None],
+                "reject": ["INS-...04"],
+                "manual": ["INS-...03"],
+            }
+        },
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_flexible_payload(cls, data: Any) -> Any:
+        # 兼容各种字段命名/嵌套形态，并把漏读格统一成 None；结构错误抛 ValueError -> 422。
+        return normalize_lane_payload(data)
+

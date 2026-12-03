@@ -15,14 +15,15 @@ from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from . import __version__
 from .config import Settings
 from .dashboard import DASHBOARD_HTML
 from .engine import InspectionEngine
 from .models import CoarseScreenModel, Features, FineInspectionModel
-from .schemas import ConfigUpdate, InspectionCreate, ModelDurationUpdate
+from .reconcile import run_reconciliation
+from .schemas import ConfigUpdate, InspectionCreate, LaneReconcileRequest, ModelDurationUpdate
 
 
 @asynccontextmanager
@@ -98,6 +99,7 @@ async def api_index() -> dict[str, Any]:
             "submit": "POST /api/inspections",
             "get_by_id": "GET /api/inspections/{submission_id}",
             "list": "GET /api/inspections",
+            "reconcile_lanes": "POST /api/reconcile （别名 POST /api/lane-check）",
             "fine_slot": "GET /api/fine-slot",
             "models": "GET /api/models",
             "config_get": "GET /api/config",
@@ -112,6 +114,10 @@ async def api_index() -> dict[str, Any]:
                 "coarse": "粗筛置信度达标，直接采用",
                 "fine": "粗筛未达标，采用精检",
                 "timeout": "时限到点无可用结论，转人工；迟到精检不改判",
+            },
+            "lane_reconcile": {
+                "request": "按入线顺序提交最多 50 个已终判送检号 + pass/reject/manual 三道实际通过顺序记录（漏读格留空）",
+                "rule": "由通行记录推断每件所有可能出料道；仅当全部可能去向都与网关终判不符才判错道；无法对应全批报冲突；缺终判整批退回并列号",
             },
         },
     }
@@ -167,6 +173,41 @@ async def list_inspections(
 ) -> dict[str, Any]:
     items = await get_engine().list_records(limit=limit, destination=destination)
     return {"total": len(items), "items": items}
+
+
+@app.post(
+    "/api/reconcile",
+    tags=["岔口核对"],
+    summary="岔口漏读核对：三道通行记录推断各件可能出料道，与网关终判比对",
+    responses={
+        409: {
+            "description": (
+                "check_status=rejected：存在查不到终判的送检号，整批退回并列号；"
+                "check_status=conflict：通行记录与入线顺序无法对应全批工件"
+            )
+        },
+        422: {"description": "请求体结构非法（缺入线顺序、超过 50 件、道记录不是数组等）"},
+    },
+)
+@app.post("/api/lane-check", include_in_schema=False)
+async def reconcile_lanes(body: LaneReconcileRequest) -> JSONResponse:
+    """核对岔口分流执行是否正确。
+
+    输入：按入线顺序的 ≤50 个已终判送检号 + 三条出料道按实际通过顺序填写的
+    通行记录（漏读格用 ``null``/``""`` 留空）。
+
+    判定：从记录推断每件工件**所有**合法可能去向；只有全部可能去向都与网关
+    终判不符时才在该件上标 ``wrong_lane=true``；记录多解但终判在可能集合内
+    时只标 ``ambiguous``；无法对应全批返回 409 conflict；有单号查不到终判返回
+    409 rejected 并列出这些单号。核对成立（含发现错道）时返回 200，结论在
+    响应体 ``items`` / ``wrong_lane_items`` / ``summary`` 中。
+    """
+    result = await run_reconciliation(
+        get_engine(), body.submission_ids, body.lanes
+    )
+    if result.get("check_status") == "ok":
+        return JSONResponse(status_code=200, content=result)
+    return JSONResponse(status_code=409, content=result)
 
 
 @app.get("/api/fine-slot", tags=["精检位"], summary="查看唯一精检执行位由谁占用及排队队列")
